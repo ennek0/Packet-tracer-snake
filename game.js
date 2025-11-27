@@ -1,4 +1,10 @@
 // Game Configuration
+const LEVEL_CONFIGS = {
+    1: { gridSize: 15, tileSize: 40, canvasSize: 600 },
+    2: { gridSize: 20, tileSize: 30, canvasSize: 600 },
+    3: { gridSize: 25, tileSize: 24, canvasSize: 600 }
+};
+
 const CONFIG = {
     gridSize: 20,
     tileSize: 30,
@@ -18,7 +24,8 @@ const gameState = {
     isPlaying: false,
     isPaused: false,
     gameSpeed: CONFIG.initialSpeed,
-    lastUpdateTime: 0
+    lastUpdateTime: 0,
+    currentLevel: 2
 };
 
 // DOM Elements
@@ -32,10 +39,17 @@ const overlayMessage = document.getElementById('overlayMessage');
 const startBtn = document.getElementById('startBtn');
 const pauseBtn = document.getElementById('pauseBtn');
 const restartBtn = document.getElementById('restartBtn');
+const explosionOverlay = document.getElementById('explosionOverlay');
+const simTimeElement = document.getElementById('simTime');
+const gameTimeElement = document.getElementById('gameTime');
+
+// Time tracking
+let gameStartTime = 0;
+let elapsedTime = 0;
 
 // Load Images
 const packetTracerLogo = new Image();
-const networkPacket = new Image();
+const switchImage = new Image();
 let imagesLoaded = 0;
 
 packetTracerLogo.onload = () => {
@@ -43,20 +57,23 @@ packetTracerLogo.onload = () => {
     if (imagesLoaded === 2) initGame();
 };
 
-networkPacket.onload = () => {
+switchImage.onload = () => {
     imagesLoaded++;
     if (imagesLoaded === 2) initGame();
 };
 
 // Update image paths to use relative paths
 packetTracerLogo.src = 'packet tracer.png';
-networkPacket.src = 'network_packet.png';
+switchImage.src = 'switch.jpg';
 
 // Initialize Game
 function initGame() {
     // Load high score from localStorage
     gameState.highScore = parseInt(localStorage.getItem('snakeHighScore')) || 0;
     highScoreElement.textContent = gameState.highScore;
+
+    // Apply level configuration
+    applyLevelConfig(gameState.currentLevel);
 
     // Initialize snake
     resetSnake();
@@ -69,6 +86,15 @@ function initGame() {
 
     // Show start overlay
     showOverlay('Network Snake', 'Press SPACE to start');
+}
+
+// Apply Level Configuration
+function applyLevelConfig(level) {
+    const levelConfig = LEVEL_CONFIGS[level];
+    CONFIG.gridSize = levelConfig.gridSize;
+    CONFIG.tileSize = levelConfig.tileSize;
+    canvas.width = levelConfig.canvasSize;
+    canvas.height = levelConfig.canvasSize;
 }
 
 // Reset Snake
@@ -110,15 +136,41 @@ function gameLoop(currentTime) {
         return;
     }
 
+    // Update elapsed time
+    if (gameStartTime === 0) {
+        gameStartTime = currentTime;
+    }
+    elapsedTime = Math.floor((currentTime - gameStartTime) / 1000);
+    updateTimeDisplays();
+
     const deltaTime = currentTime - gameState.lastUpdateTime;
 
     if (deltaTime >= gameState.gameSpeed) {
         update();
-        draw();
-        gameState.lastUpdateTime = currentTime;
+        draw(); // Draw only on update for step-based movement
+        // Update time after processing to maintain consistent timing
+        gameState.lastUpdateTime = currentTime - (deltaTime % gameState.gameSpeed);
     }
 
     animationId = requestAnimationFrame(gameLoop);
+}
+
+// Format time as HH:MM:SS
+function formatTime(seconds) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+// Update time displays
+function updateTimeDisplays() {
+    if (simTimeElement) {
+        simTimeElement.textContent = formatTime(elapsedTime);
+    }
+    if (gameTimeElement) {
+        gameTimeElement.textContent = formatTime(elapsedTime);
+    }
 }
 
 // Update Game State
@@ -220,14 +272,14 @@ function draw() {
         ctx.drawImage(packetTracerLogo, x + 2, y + 2, CONFIG.tileSize - 4, CONFIG.tileSize - 4);
     }
 
-    // Draw food (Network Packet)
+    // Draw food (Network Switch)
     const foodX = gameState.food.x * CONFIG.tileSize;
     const foodY = gameState.food.y * CONFIG.tileSize;
 
     ctx.save();
     ctx.shadowBlur = 15;
     ctx.shadowColor = '#ff006e';
-    ctx.drawImage(networkPacket, foodX + 2, foodY + 2, CONFIG.tileSize - 4, CONFIG.tileSize - 4);
+    ctx.drawImage(switchImage, foodX + 2, foodY + 2, CONFIG.tileSize - 4, CONFIG.tileSize - 4);
     ctx.restore();
 }
 
@@ -236,12 +288,20 @@ function gameOver() {
     gameState.isPlaying = false;
     cancelAnimationFrame(animationId);
 
-    // Check if new high score was achieved
-    if (gameState.score === gameState.highScore && gameState.score > 0) {
-        showOverlay('Record Packet Tracer suntsitu!', `Score: ${gameState.score} | Press SPACE to restart`);
-    } else {
-        showOverlay('Game Over!', `Score: ${gameState.score} | Press SPACE to restart`);
-    }
+    // Show explosion animation
+    explosionOverlay.classList.add('active');
+
+    // After explosion animation completes (2 seconds), show game over overlay
+    setTimeout(() => {
+        explosionOverlay.classList.remove('active');
+
+        // Check if new high score was achieved
+        if (gameState.score === gameState.highScore && gameState.score > 0) {
+            showOverlay('Record Packet Tracer suntsitu!', `Score: ${gameState.score} | Press SPACE to restart`);
+        } else {
+            showOverlay('Packet Tracer suntsitu!', `Score: ${gameState.score} | Press SPACE to restart`);
+        }
+    }, 2000);
 
     startBtn.disabled = false;
     pauseBtn.disabled = true;
@@ -268,6 +328,11 @@ function startGame() {
     gameState.isPlaying = true;
     gameState.isPaused = false;
     gameState.lastUpdateTime = performance.now();
+
+    // Reset timer
+    gameStartTime = 0;
+    elapsedTime = 0;
+    updateTimeDisplays();
 
     hideOverlay();
 
@@ -341,3 +406,25 @@ document.addEventListener('keydown', (e) => {
 startBtn.addEventListener('click', startGame);
 pauseBtn.addEventListener('click', pauseGame);
 restartBtn.addEventListener('click', restartGame);
+
+// Level Change Function
+function changeLevel(level) {
+    if (gameState.isPlaying) return; // Don't allow level change during game
+
+    gameState.currentLevel = level;
+    applyLevelConfig(level);
+    resetSnake();
+    spawnFood();
+    draw();
+}
+
+// Level Select Event Listener
+const levelSelect = document.getElementById('levelSelect');
+if (levelSelect) {
+    levelSelect.addEventListener('change', (e) => {
+        changeLevel(parseInt(e.target.value));
+    });
+}
+
+// Start initialization
+// Note: initGame is called by image onload handlers
